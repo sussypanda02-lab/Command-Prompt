@@ -1,0 +1,1242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SYSTEM ACCESS // Secure Login</title>
+<style>
+  :root{
+    --void:#000000;
+    --panel:#0a0a0f;
+    --purple:#9d00ff;
+    --purple-soft:#c77dff;
+    --crimson:#ff1f4f;
+    --neon:#2bff9e;
+    --text:#d7d7e0;
+    --text-dim:#5d5d6b;
+    --gold:#ffd700;
+    --purple-glow:rgba(157,0,255,.55);
+    --crimson-glow:rgba(255,31,79,.55);
+    --neon-glow:rgba(43,255,158,.55);
+    --gold-glow:rgba(255,215,0,.6);
+  }
+
+  *{margin:0;padding:0;box-sizing:border-box;}
+
+  html,body{height:100%;background:var(--void); overflow:hidden;}
+
+  body{
+    min-height:100vh;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-family: ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    color:var(--text);
+    overflow-x:hidden;
+    position:relative;
+  }
+
+  /* ---------- background layers ---------- */
+  #matrix-canvas{
+    position:fixed; inset:0; width:100%; height:100%;
+    z-index:0; opacity:.45;
+    transition:opacity 2s ease;
+  }
+
+  .vignette{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+    background:radial-gradient(ellipse at center, rgba(0,0,0,0) 0%, rgba(0,0,0,.88) 100%);
+  }
+
+  .scanline-overlay{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+    background:repeating-linear-gradient(
+      to bottom,
+      rgba(255,255,255,.025) 0px,
+      rgba(255,255,255,.025) 1px,
+      transparent 2px,
+      transparent 3px
+    );
+    mix-blend-mode:overlay;
+  }
+
+  /* ---------- layout ---------- */
+  .login-container{
+    position:relative; z-index:2;
+    width:100%; padding:24px;
+    display:flex; justify-content:center;
+  }
+
+  .login-card{
+    width:100%;
+    max-width:430px;
+    background:rgba(8,8,12,.88);
+    backdrop-filter:blur(7px);
+    border-radius:10px;
+    border:1px solid var(--purple-glow);
+    box-shadow:
+      0 0 25px rgba(157,0,255,.22),
+      0 0 70px rgba(255,31,79,.07),
+      0 14px 50px rgba(0,0,0,.85);
+    overflow:hidden;
+    animation:cardEntry .6s ease-out, borderPulse 7s ease-in-out infinite;
+  }
+
+  /* ---------- terminal title bar ---------- */
+  .terminal-bar{
+    display:flex; align-items:center; gap:8px;
+    padding:12px 16px;
+    background:rgba(255,255,255,.03);
+    border-bottom:1px solid rgba(255,255,255,.08);
+  }
+  .dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+  .dot.red{background:var(--crimson); box-shadow:0 0 8px var(--crimson);}
+  .dot.purple{background:var(--purple); box-shadow:0 0 8px var(--purple);}
+  .dot.green{background:var(--neon); box-shadow:0 0 8px var(--neon);}
+  .terminal-bar-title{
+    margin-left:8px;
+    font-size:.68rem;
+    letter-spacing:.04em;
+    color:var(--text-dim);
+    white-space:nowrap;
+    overflow:hidden;
+    text-overflow:ellipsis;
+  }
+
+  .card-body{padding:30px 32px 26px;}
+
+  .card-header{text-align:center; margin-bottom:26px;}
+
+  h1.glitch{
+    font-size:1.45rem;
+    letter-spacing:.16em;
+    text-transform:uppercase;
+    color:#fff;
+    text-shadow:0 0 8px var(--neon-glow), 0 0 22px rgba(43,255,158,.25);
+    animation:glitchFlicker 4.5s infinite;
+  }
+
+  .subtitle{
+    font-size:.76rem;
+    color:var(--text-dim);
+    margin-top:9px;
+    letter-spacing:.04em;
+  }
+  .cursor{
+    display:inline-block;
+    color:var(--neon);
+    animation:blink 1s steps(1) infinite;
+  }
+
+  /* ---------- form ---------- */
+  .input-group{margin-bottom:19px;}
+
+  label{
+    display:block;
+    font-size:.68rem;
+    text-transform:uppercase;
+    letter-spacing:.12em;
+    color:var(--text-dim);
+    margin-bottom:8px;
+  }
+
+  .input-wrapper{
+    position:relative;
+    display:flex;
+    align-items:center;
+    border:1px solid rgba(255,255,255,.12);
+    border-radius:6px;
+    background:rgba(255,255,255,.02);
+    transition:border-color .25s ease, box-shadow .25s ease, background .25s ease;
+  }
+
+  .input-icon{
+    width:18px; height:18px;
+    margin-left:12px;
+    flex-shrink:0;
+    color:var(--text-dim);
+    transition:color .25s ease;
+  }
+
+  .input-wrapper input{
+    flex:1;
+    min-width:0;
+    background:transparent;
+    border:none;
+    outline:none;
+    color:var(--text);
+    padding:12px 12px;
+    font-family:inherit;
+    font-size:.9rem;
+    letter-spacing:.04em;
+    text-transform:uppercase;
+  }
+  .input-wrapper input::placeholder{color:#3c3c46;}
+
+  /* focus glows — purple for username, crimson for password */
+  .input-wrapper.focus-purple:focus-within{
+    border-color:var(--purple);
+    box-shadow:0 0 0 1px var(--purple), 0 0 18px var(--purple-glow);
+    background:rgba(157,0,255,.05);
+  }
+  .input-wrapper.focus-purple:focus-within .input-icon{color:var(--purple-soft);}
+
+  .input-wrapper.focus-red:focus-within{
+    border-color:var(--crimson);
+    box-shadow:0 0 0 1px var(--crimson), 0 0 18px var(--crimson-glow);
+    background:rgba(255,31,79,.05);
+  }
+  .input-wrapper.focus-red:focus-within .input-icon{color:var(--crimson);}
+
+  .toggle-pass{
+    background:none; border:none; cursor:pointer;
+    display:flex; align-items:center;
+    padding:6px; margin-right:6px;
+    color:var(--text-dim);
+    transition:color .25s ease;
+  }
+  .toggle-pass:hover, .toggle-pass:focus-visible{color:var(--neon);}
+  .eye-icon{width:18px; height:18px;}
+
+  /* ---------- options row ---------- */
+  .form-options{
+    display:flex; align-items:center; justify-content:space-between;
+    margin-bottom:24px;
+    font-size:.76rem;
+  }
+
+  .checkbox-label{
+    display:flex; align-items:center; gap:8px;
+    cursor:pointer; color:var(--text-dim); user-select:none;
+  }
+  .checkbox-label input{display:none;}
+  .checkbox-custom{
+    width:16px; height:16px; flex-shrink:0;
+    border:1px solid rgba(255,255,255,.25);
+    border-radius:3px;
+    position:relative;
+    transition:all .25s ease;
+  }
+  .checkbox-label input:checked + .checkbox-custom{
+    background:linear-gradient(135deg,var(--neon),var(--purple));
+    border-color:transparent;
+    box-shadow:0 0 8px var(--neon-glow);
+  }
+  .checkbox-label input:checked + .checkbox-custom::after{
+    content:'';
+    position:absolute; left:4px; top:0px;
+    width:5px; height:9px;
+    border:solid #000;
+    border-width:0 2px 2px 0;
+    transform:rotate(45deg);
+  }
+
+  .forgot-link{
+    color:var(--purple-soft);
+    text-decoration:none;
+    transition:color .25s ease, text-shadow .25s ease;
+  }
+  .forgot-link:hover, .forgot-link:focus-visible{
+    color:var(--crimson);
+    text-shadow:0 0 8px var(--crimson-glow);
+  }
+
+  /* ---------- submit button ---------- */
+  .submit-btn{
+    width:100%;
+    padding:14px;
+    border:none;
+    border-radius:6px;
+    font-family:inherit;
+    font-weight:700;
+    letter-spacing:.1em;
+    text-transform:uppercase;
+    font-size:.88rem;
+    color:#000;
+    cursor:pointer;
+    background:linear-gradient(90deg, var(--neon) 0%, var(--neon) 32%, var(--crimson) 100%);
+    background-size:220% 100%;
+    background-position:0% 0%;
+    box-shadow:0 0 18px rgba(43,255,158,.25), 0 0 18px rgba(255,31,79,.15);
+    transition:background-position .5s ease, box-shadow .3s ease, transform .15s ease;
+  }
+  .submit-btn:hover{
+    background-position:100% 0%;
+    box-shadow:0 0 28px rgba(43,255,158,.4), 0 0 28px rgba(255,31,79,.35);
+    transform:translateY(-1px);
+  }
+  .submit-btn:active{
+    transform:translateY(0 scale(.97));
+    box-shadow:0 0 14px rgba(43,255,158,.3), 0 0 14px rgba(255,31,79,.25);
+  }
+  .submit-btn:focus-visible{
+    outline:2px solid var(--purple-soft);
+    outline-offset:3px;
+  }
+  .submit-btn:disabled{cursor:not-allowed; opacity:.85;}
+
+  /* ---------- terminal output log ---------- */
+  .terminal-output{
+    max-height:0;
+    overflow:hidden;
+    font-size:.76rem;
+    line-height:1.65;
+    color:var(--neon);
+    transition:max-height .4s ease;
+  }
+  .terminal-output.active{max-height:160px; margin-top:16px;}
+  .terminal-output p{
+    opacity:0;
+    animation:fadeInLine .35s ease forwards;
+  }
+  .terminal-output p.error-line{color:var(--crimson);}
+
+  .footer-warning{
+    margin-top:20px;
+    text-align:center;
+    font-size:.65rem;
+    letter-spacing:.04em;
+    color:var(--crimson);
+    opacity:.7;
+    animation:warnPulse 3s ease-in-out infinite;
+  }
+
+  /* ---------- state transitions ---------- */
+  .login-container{transition:opacity .4s ease;}
+  .login-container.fade-out{display:none !important; opacity:0;}
+
+  /* ---------- restart-server overlay ---------- */
+  .restart-screen{
+    position:fixed; inset:0; z-index:50;
+    display:none;
+    align-items:center; justify-content:center;
+    flex-direction:column;
+    text-align:center;
+    padding:24px;
+    background:rgba(2,0,2,.97);
+    opacity:0;
+    transition:opacity .35s ease;
+  }
+  .restart-screen.active{display:flex; opacity:1;}
+
+  .spinner{
+    width:90px; height:90px;
+    border-radius:50%;
+    background:conic-gradient(from 0deg, var(--crimson), var(--purple), var(--neon), var(--crimson));
+    animation:spin 1.1s linear infinite;
+    position:relative;
+    box-shadow:0 0 30px rgba(255,31,79,.35);
+  }
+  .spinner::before{
+    content:'';
+    position:absolute; inset:8px;
+    background:#020002;
+    border-radius:50%;
+  }
+
+  .restart-title{
+    margin-top:26px;
+    font-size:1.3rem;
+    letter-spacing:.14em;
+    text-transform:uppercase;
+    color:var(--crimson);
+    text-shadow:0 0 10px var(--crimson-glow), 0 0 24px rgba(255,31,79,.3);
+    animation:glitchFlickerRed 3.5s infinite;
+  }
+
+  .restart-message{
+    margin-top:14px;
+    font-size:.9rem;
+    letter-spacing:.06em;
+    text-transform:uppercase;
+    color:var(--text);
+  }
+
+  .restart-progress{
+    width:100%; max-width:300px;
+    height:6px;
+    margin-top:24px;
+    background:rgba(255,255,255,.08);
+    border-radius:3px;
+    overflow:hidden;
+  }
+  .restart-progress-fill{
+    height:100%; width:0%;
+    background:linear-gradient(90deg, var(--crimson), var(--purple));
+    box-shadow:0 0 10px var(--crimson-glow);
+    transition:width 1s linear;
+  }
+
+  .restart-countdown{
+    margin-top:12px;
+    font-size:.78rem;
+    letter-spacing:.08em;
+    color:var(--text-dim);
+  }
+
+  /* ---------- terminal window ---------- */
+  .blank-page{
+    position:fixed; inset:0; z-index:40;
+    display:none;
+    align-items:center; justify-content:center;
+    background:var(--void);
+    padding:24px;
+    overflow:hidden;
+    transition:opacity 2s ease;
+  }
+  .blank-page.active{display:flex;}
+
+  .terminal-window{
+    width:100%;
+    max-width:900px;
+    max-height:85vh;
+    display:flex;
+    flex-direction:column;
+    background:rgba(8,8,12,.94);
+    backdrop-filter:blur(7px);
+    border-radius:10px;
+    border:1px solid var(--purple-glow);
+    box-shadow:
+      0 0 25px rgba(157,0,255,.22),
+      0 0 70px rgba(255,31,79,.07),
+      0 14px 50px rgba(0,0,0,.85);
+    overflow:hidden;
+    animation:cardEntry .5s ease-out;
+    transition:opacity 1.5s ease;
+  }
+
+  /* ---------- top 30s countdown bar ---------- */
+  .top-countdown-bar {
+    width:100%;
+    background:rgba(255, 31, 79, 0.15);
+    border-bottom:1px solid var(--crimson);
+    padding:8px;
+    text-align:center;
+    font-weight:bold;
+    font-size:1rem;
+    color:var(--crimson);
+    letter-spacing:0.12em;
+    text-shadow:0 0 8px var(--crimson-glow);
+    display:none;
+    animation:warnPulse 1s ease-in-out infinite;
+  }
+
+  .terminal-header{
+    display:flex; align-items:center; gap:8px;
+    padding:12px 16px;
+    background:rgba(255,255,255,.03);
+    border-bottom:1px solid rgba(255,255,255,.08);
+    flex-shrink:0;
+  }
+
+  .terminal-header-title{
+    margin-left:8px;
+    font-size:.68rem;
+    letter-spacing:.04em;
+    color:var(--text-dim);
+  }
+
+  .disconnect-btn{
+    margin-left:auto;
+    background:none;
+    border:1px solid rgba(255,31,79,.4);
+    color:var(--crimson);
+    font-family:inherit;
+    font-size:.66rem;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    padding:5px 10px;
+    border-radius:4px;
+    cursor:pointer;
+    transition:all .25s ease;
+  }
+  .disconnect-btn:hover{
+    background:rgba(255,31,79,.12);
+    box-shadow:0 0 10px var(--crimson-glow);
+  }
+
+  .terminal-body{
+    padding:20px 22px;
+    flex:1;
+    min-height:0;
+    overflow-y:auto;
+    font-size:.85rem;
+    line-height:1.6;
+    color:var(--text);
+    font-family:ui-monospace, "Cascadia Code", "Source Code Pro", Menlo, Consolas, monospace;
+  }
+
+  .terminal-line{
+    margin-bottom:8px;
+    letter-spacing:.02em;
+  }
+  .terminal-line.prompt{color:var(--neon);}
+  .terminal-line.input{color:var(--text);}
+  .terminal-line.output{color:var(--text-dim);}
+  .terminal-line.error{color:var(--crimson);}
+  .terminal-line.match{color:var(--neon); font-weight: bold;}
+  .terminal-line.fail{color:var(--crimson); opacity: 0.8;}
+
+  .terminal-input-wrapper{
+    display:flex;
+    align-items:center;
+    gap:4px;
+    border-top:1px solid rgba(255,255,255,.08);
+    padding-top:16px;
+    margin-top:8px;
+  }
+
+  .terminal-prompt{color:var(--neon); font-weight:700;}
+  .terminal-input{
+    flex:1;
+    background:transparent;
+    border:none;
+    outline:none;
+    color:var(--text);
+    font-family:inherit;
+    font-size:inherit;
+  }
+  .terminal-cursor{
+    display:inline-block;
+    width:8px; height:14px;
+    background:var(--neon);
+    animation:terminalBlink .7s steps(1) infinite;
+    margin-left:2px;
+  }
+
+  @keyframes terminalBlink{
+    0%,49%{opacity:1;}
+    50%,100%{opacity:0;}
+  }
+
+  /* ---------- quiz modal ---------- */
+  .quiz-overlay{
+    position:fixed; inset:0; z-index:60;
+    display:none;
+    align-items:center; justify-content:center;
+    background:rgba(0,0,0,.95);
+    backdrop-filter:blur(3px);
+  }
+  .quiz-overlay.active{display:flex;}
+
+  .quiz-modal{
+    width:100%;
+    max-width:520px;
+    background:rgba(8,8,12,.96);
+    border:1px solid var(--purple-glow);
+    border-radius:10px;
+    padding:32px 28px;
+    box-shadow:0 0 40px rgba(157,0,255,.25), 0 0 80px rgba(255,31,79,.1);
+    animation:cardEntry .4s ease-out;
+    text-align:center;
+  }
+
+  .quiz-question{
+    font-size:.95rem;
+    letter-spacing:.05em;
+    color:var(--text);
+    margin-bottom:28px;
+    line-height:1.6;
+  }
+  .quiz-question-number{
+    display:block;
+    font-size:.7rem;
+    color:var(--text-dim);
+    letter-spacing:.1em;
+    margin-bottom:8px;
+  }
+
+  .quiz-buttons{
+    display:flex;
+    flex-wrap:wrap;
+    gap:12px;
+    justify-content:center;
+  }
+
+  .quiz-btn{
+    min-width:90px;
+    padding:10px 18px;
+    border:1px solid rgba(255,255,255,.2);
+    background:rgba(255,255,255,.05);
+    color:var(--text);
+    font-family:inherit;
+    font-size:.8rem;
+    letter-spacing:.08em;
+    text-transform:uppercase;
+    border-radius:6px;
+    cursor:pointer;
+    transition:all .25s ease;
+  }
+  .quiz-btn:hover{
+    border-color:var(--purple);
+    background:rgba(157,0,255,.15);
+    color:var(--purple-soft);
+  }
+  .quiz-btn.correct{
+    border-color:var(--neon);
+    background:rgba(43,255,158,.15);
+    color:var(--neon);
+    box-shadow:0 0 12px var(--neon-glow);
+  }
+  .quiz-btn.wrong{
+    border-color:var(--crimson);
+    background:rgba(255,31,79,.15);
+    color:var(--crimson);
+    box-shadow:0 0 12px var(--crimson-glow);
+    animation:shake .45s;
+  }
+
+  .quiz-progress{
+    font-size:.7rem;
+    color:var(--text-dim);
+    letter-spacing:.08em;
+    margin-top:24px;
+  }
+
+  /* ---------- final golden farewell screen ---------- */
+  .farewell-screen {
+    position:fixed; inset:0; z-index:100;
+    background:#000000;
+    display:none;
+    align-items:center; justify-content:center;
+    opacity:0;
+    transition:opacity 2s ease;
+  }
+  .farewell-screen.active {
+    display:flex;
+    opacity:1;
+  }
+  .farewell-text {
+    font-size:2rem;
+    color:var(--gold);
+    letter-spacing:0.15em;
+    font-weight:bold;
+    text-shadow:0 0 15px var(--gold-glow), 0 0 30px rgba(255, 215, 0, 0.3);
+    animation:glitchFlicker 5s infinite;
+  }
+
+  /* ---------- keyframes ---------- */
+  @keyframes cardEntry{
+    from{opacity:0; transform:translateY(18px) scale(.98);}
+    to{opacity:1; transform:translateY(0) scale(1);}
+  }
+  @keyframes borderPulse{
+    0%,100%{border-color:rgba(157,0,255,.4);}
+    33%{border-color:rgba(255,31,79,.4);}
+    66%{border-color:rgba(43,255,158,.4);}
+  }
+  @keyframes glitchFlicker{
+    0%,96%,100%{text-shadow:0 0 8px var(--neon-glow), 0 0 22px rgba(43,255,158,.25);}
+    97%{text-shadow:2px 0 var(--crimson), -2px 0 var(--purple-soft);}
+    98.5%{text-shadow:-2px 0 var(--crimson), 2px 0 var(--purple-soft);}
+  }
+  @keyframes glitchFlickerRed{
+    0%,94%,100%{text-shadow:0 0 10px var(--crimson-glow), 0 0 24px rgba(255,31,79,.3);}
+    95%{text-shadow:2px 0 var(--purple), -2px 0 var(--neon);}
+    96.5%{text-shadow:-2px 0 var(--purple), 2px 0 var(--neon);}
+  }
+  @keyframes spin{to{transform:rotate(360deg);}}
+  @keyframes blink{0%,49%{opacity:1;}50%,100%{opacity:0;}}
+  @keyframes fadeInLine{
+    from{opacity:0; transform:translateY(4px);}
+    to{opacity:1; transform:translateY(0);}
+  }
+  @keyframes warnPulse{0%,100%{opacity:.45;}50%{opacity:.85;}}
+  @keyframes shake{
+    10%,90%{transform:translateX(-1px);}
+    20%,80%{transform:translateX(2px);}
+    30%,50%,70%{transform:translateX(-4px);}
+    40%,60%{transform:translateX(4px);}
+  }
+  .login-card.shake{animation:shake .45s, borderPulse 7s ease-in-out infinite;}
+
+  /* ---------- responsive ---------- */
+  @media (max-width:480px){
+    .card-body{padding:24px 18px 18px;}
+    h1.glitch{font-size:1.18rem; letter-spacing:.1em;}
+    .form-options{flex-direction:column; align-items:flex-start; gap:10px;}
+    .terminal-bar-title{font-size:.6rem;}
+    .terminal-window{max-height:90vh;}
+    .terminal-body{font-size:.78rem; padding:16px 14px;}
+    .terminal-header{flex-wrap:wrap;}
+    .farewell-text{font-size:1.4rem;}
+  }
+
+  /* ---------- accessibility ---------- */
+  @media (prefers-reduced-motion: reduce){
+    *, *::before, *::after{
+      animation-duration:.01ms !important;
+      animation-iteration-count:1 !important;
+      transition-duration:.01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+  <canvas id="matrix-canvas"></canvas>
+  <div class="vignette"></div>
+  <div class="scanline-overlay"></div>
+
+  <div class="login-container">
+    <div class="login-card" id="loginCard">
+
+      <div class="terminal-bar">
+        <span class="dot red"></span>
+        <span class="dot purple"></span>
+        <span class="dot green"></span>
+        <span class="terminal-bar-title">root@system:~/secure_login</span>
+      </div>
+
+      <div class="card-body">
+        <div class="card-header">
+          <h1 class="glitch">SYSTEM ACCESS</h1>
+          <p class="subtitle">// authentication_required<span class="cursor">_</span></p>
+        </div>
+
+        <form id="loginForm" novalidate>
+
+          <div class="input-group">
+            <label for="username">Username</label>
+            <div class="input-wrapper focus-purple">
+              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+              <input type="text" id="username" name="username" placeholder="enter_username" autocomplete="off">
+            </div>
+          </div>
+
+          <div class="input-group">
+            <label for="password">Password</label>
+            <div class="input-wrapper focus-red">
+              <svg class="input-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+              </svg>
+              <input type="password" id="password" name="password" placeholder="enter_password" autocomplete="off">
+              <button type="button" class="toggle-pass" id="togglePass" aria-label="Toggle password visibility">
+                <svg class="eye-icon" id="eyeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-options">
+            <label class="checkbox-label">
+              <input type="checkbox" id="remember">
+              <span class="checkbox-custom"></span>
+              Remember session
+            </label>
+            <a href="#" class="forgot-link">Forgot access?</a>
+          </div>
+
+          <button type="button" class="submit-btn" id="submitBtn">
+            <span class="btn-text">Authenticate</span>
+          </button>
+        </form>
+
+        <div class="terminal-output" id="terminalOutput"></div>
+
+        <p class="footer-warning">⚠ UNAUTHORIZED ACCESS WILL BE LOGGED &amp; TRACED</p>
+      </div>
+    </div>
+  </div>
+
+  <div class="restart-screen" id="restartScreen">
+    <div class="spinner"></div>
+    <h2 class="restart-title">Restarting Server</h2>
+    <p class="restart-message">Restarting Server on your I.P</p>
+    <div class="restart-progress">
+      <div class="restart-progress-fill" id="restartProgressFill"></div>
+    </div>
+    <p class="restart-countdown" id="restartCountdown">01:00</p>
+  </div>
+
+  <div class="blank-page" id="blankPage">
+    <div class="terminal-window">
+      <div class="top-countdown-bar" id="topCountdownBar">SYSTEM PURGE INITIATED: 30s</div>
+
+      <div class="terminal-header">
+        <span class="dot red"></span>
+        <span class="dot purple"></span>
+        <span class="dot green"></span>
+        <span class="terminal-header-title">root@system:~</span>
+        <button type="button" class="disconnect-btn" id="disconnectBtn">Disconnect</button>
+      </div>
+
+      <div class="terminal-body" id="terminalBody">
+        <div class="terminal-line prompt">root@system:~$ <span id="sessionGreeting">Welcome to system terminal.</span></div>
+      </div>
+
+      <div class="terminal-input-wrapper">
+        <span class="terminal-prompt">root@system:~$</span>
+        <input type="text" class="terminal-input" id="terminalInput" autocomplete="off" placeholder="type a command...">
+        <span class="terminal-cursor"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="quiz-overlay" id="quizOverlay">
+    <div class="quiz-modal">
+      <p class="quiz-question">
+        <span class="quiz-question-number" id="quizNumber">Question 1/8</span>
+        <span id="quizText">Do you know Evan?</span>
+      </p>
+      <div class="quiz-buttons" id="quizButtons"></div>
+      <p class="quiz-progress" id="quizProgress">Answer to proceed...</p>
+    </div>
+  </div>
+
+  <div class="farewell-screen" id="farewellScreen">
+    <div class="farewell-text">(I'll miss yall!)</div>
+  </div>
+
+<script>
+  /* ===================== matrix rain background ===================== */
+  const canvas = document.getElementById('matrix-canvas');
+  const ctx = canvas.getContext('2d');
+  const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const glyphs = "01アイウエオカキクケコサシスセソタチツテト$#@&%+=*ABCDEFGHIJKLMNOPQRSTUVWXYZ".split('');
+  const fontSize = 16;
+  let columns, drops;
+
+  function resizeCanvas(){
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+    columns = Math.floor(canvas.width / fontSize);
+    drops = new Array(columns).fill(1);
+  }
+
+  function drawMatrix(){
+    ctx.fillStyle = 'rgba(0,0,0,.06)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.font = fontSize + 'px monospace';
+
+    for(let i = 0; i < drops.length; i++){
+      const glyph = glyphs[Math.floor(Math.random() * glyphs.length)];
+      const roll = Math.random();
+      ctx.fillStyle = roll < 0.05 ? '#ff1f4f' : roll < 0.1 ? '#9d00ff' : '#2bff9e';
+      ctx.fillText(glyph, i * fontSize, drops[i] * fontSize);
+
+      if(drops[i] * fontSize > canvas.height && Math.random() > 0.975){
+        drops[i] = 0;
+      }
+      drops[i]++;
+    }
+  }
+
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+
+  let matrixInterval = null;
+  if(!prefersReducedMotion){
+    matrixInterval = setInterval(drawMatrix, 45);
+  } else {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
+
+  /* ===================== password visibility toggle ===================== */
+  const togglePass = document.getElementById('togglePass');
+  const passwordInput = document.getElementById('password');
+  const eyeIcon = document.getElementById('eyeIcon');
+
+  const EYE_OPEN = '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle>';
+  const EYE_CLOSED = '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line>';
+
+  togglePass.addEventListener('click', function(){
+    const showing = passwordInput.type === 'text';
+    passwordInput.type = showing ? 'password' : 'text';
+    eyeIcon.innerHTML = showing ? EYE_OPEN : EYE_CLOSED;
+  });
+
+  /* ===================== form submission flow ===================== */
+  const form = document.getElementById('loginForm');
+  const submitBtn = document.getElementById('submitBtn');
+  const btnText = submitBtn.querySelector('.btn-text');
+  const terminalOutput = document.getElementById('terminalOutput');
+  const loginCard = document.getElementById('loginCard');
+  const loginContainer = document.querySelector('.login-container');
+  const usernameInput = document.getElementById('username');
+  const restartScreen = document.getElementById('restartScreen');
+  const restartProgressFill = document.getElementById('restartProgressFill');
+  const restartCountdown = document.getElementById('restartCountdown');
+  const blankPage = document.getElementById('blankPage');
+  const terminalBody = document.getElementById('terminalBody');
+  const terminalInput = document.getElementById('terminalInput');
+  const sessionGreeting = document.getElementById('sessionGreeting');
+  const disconnectBtn = document.getElementById('disconnectBtn');
+  const topCountdownBar = document.getElementById('topCountdownBar');
+  const farewellScreen = document.getElementById('farewellScreen');
+
+  const VALID_USERNAME = 'ADMIN26';
+  const VALID_PASSWORD = 'ADMINLEVEL26';
+  const RESTART_SECONDS = 60;
+
+  function appendLine(text, isError){
+    const p = document.createElement('p');
+    p.textContent = text;
+    if(isError) p.classList.add('error-line');
+    terminalOutput.appendChild(p);
+  }
+
+  function formatTime(totalSeconds){
+    const m = Math.floor(totalSeconds / 60).toString().padStart(2, '0');
+    const s = (totalSeconds % 60).toString().padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function resetLoginForm(){
+    usernameInput.value = '';
+    passwordInput.value = '';
+    terminalOutput.innerHTML = '';
+    terminalOutput.classList.remove('active');
+    submitBtn.disabled = false;
+    btnText.textContent = 'Authenticate';
+    topCountdownBar.style.display = 'none';
+  }
+
+  function startRestartSequence(){
+    submitBtn.disabled = true;
+    restartScreen.classList.add('active');
+    restartProgressFill.style.width = '0%';
+    restartCountdown.textContent = formatTime(RESTART_SECONDS);
+
+    let remaining = RESTART_SECONDS;
+    const restartTimer = setInterval(() => {
+      remaining--;
+      restartCountdown.textContent = formatTime(Math.max(remaining, 0));
+      restartProgressFill.style.width = (((RESTART_SECONDS - remaining) / RESTART_SECONDS) * 100) + '%';
+
+      if(remaining <= 0){
+        clearInterval(restartTimer);
+        restartScreen.classList.remove('active');
+        resetLoginForm();
+      }
+    }, 1000);
+  }
+
+  function showBlankPage(username){
+    loginContainer.classList.add('fade-out');
+    sessionGreeting.textContent = `User ${username} connected to system terminal.`;
+    blankPage.classList.add('active');
+    terminalInput.focus();
+  }
+
+  const commands = {
+    'help': '// available commands: help, clear, whoami, date, echo [text], pwd, ls, whoisevan',
+    'clear': 'CLEAR',
+    'whoami': 'root@system',
+    'date': new Date().toString(),
+    'pwd': '/root',
+    'ls': 'Desktop  Documents  Downloads  Music  Pictures  Videos',
+    'system': '// SYSTEM INFO: Cyberpunk Terminal v1.0 // Node: root@localhost',
+  };
+
+  const databaseRecords = [
+    { name: "Names:", id: "ID:" },
+    { name: "Evan", id: "89 (Data Match)", specialClass: "match" },
+    { name: "Emma", id: "21" },
+    { name: "Corey", id: "57" },
+    { name: "Carrie", id: "?-" },
+    { name: "Thea", id: "50" },
+    { name: "Olivia", id: "(Can't Load)", specialClass: "fail" },
+    { name: "Maeve", id: "67" },
+    { name: "Darcey", id: "(Can't Load)", specialClass: "fail" },
+    { name: "Tommy", id: "21" },
+    { name: "Myla", id: "(Can't Load)", specialClass: "fail" },
+    { name: "Caodhán", id: "09" },
+    { name: "Aoife Mck", id: "89 (Data Match)", specialClass: "match" },
+    { name: "Aoife O'k", id: "76" },
+    { name: "Tehan", id: "14" },
+    { name: "Mairead", id: "99" },
+    { name: "Noah", id: "55" },
+    { name: "Dylan", id: "89 (Data Match)", specialClass: "match" },
+    { name: "Breandan", id: "64" }
+  ];
+
+  /* Handles the final golden fading screen */
+  function runFinalPurgeCountdown() {
+    topCountdownBar.style.display = 'block';
+    let count = 30;
+    topCountdownBar.textContent = `SYSTEM PURGE INITIATED: ${count}s`;
+
+    const counterInterval = setInterval(() => {
+      count--;
+      topCountdownBar.textContent = `SYSTEM PURGE INITIATED: ${count}s`;
+      
+      if(count <= 0) {
+        clearInterval(counterInterval);
+        
+        // 1. Fade out the matrix rain and terminal window
+        if (matrixInterval) clearInterval(matrixInterval);
+        canvas.style.opacity = '0';
+        blankPage.style.opacity = '0';
+        
+        setTimeout(() => {
+          // 2. Hide terminal completely and activate golden screen
+          blankPage.classList.remove('active');
+          farewellScreen.classList.add('active');
+        }, 1500);
+      }
+    }, 1000);
+  }
+
+  function executeCommand(cmd){
+    const trimmed = cmd.trim().toLowerCase();
+    if(!trimmed) return;
+
+    const line = document.createElement('div');
+    line.className = 'terminal-line input';
+    line.textContent = `root@system:~$ ${cmd}`;
+    terminalBody.appendChild(line);
+
+    if(trimmed === 'clear'){
+      terminalBody.innerHTML = '';
+      const clearedLine = document.createElement('div');
+      clearedLine.className = 'terminal-line prompt';
+      clearedLine.textContent = 'root@system:~$ Terminal cleared.';
+      terminalBody.appendChild(clearedLine);
+    } else if(trimmed === 'whoisevan'){
+      const output = document.createElement('div');
+      output.className = 'terminal-line output';
+      output.textContent = '// initiating security challenge...';
+      terminalBody.appendChild(output);
+      terminalBody.scrollTop = terminalBody.scrollHeight;
+      setTimeout(startQuiz, 500);
+    } else if(trimmed === 'd5f-k31-543-tg3-43f'){
+      // EXPLICIT REQUIREMENT: Challenge check completely bypassed!
+      const output = document.createElement('div');
+      output.className = 'terminal-line output';
+      output.textContent = '// secure code verified - reading central file directory...';
+      terminalBody.appendChild(output);
+      
+      // Fire top countdown bar immediately
+      runFinalPurgeCountdown();
+
+      setTimeout(() => {
+        databaseRecords.forEach(rec => {
+          const row = document.createElement('div');
+          row.className = 'terminal-line';
+          if(rec.specialClass) row.classList.add(rec.specialClass);
+          
+          const paddedName = rec.name.padEnd(16, ' ');
+          row.textContent = `${paddedName} ${rec.id}`;
+          terminalBody.appendChild(row);
+        });
+        terminalBody.scrollTop = terminalBody.scrollHeight;
+      }, 600);
+
+    } else if(trimmed.startsWith('echo ')){
+      const echoText = cmd.substring(5);
+      const output = document.createElement('div');
+      output.className = 'terminal-line output';
+      output.textContent = echoText;
+      terminalBody.appendChild(output);
+    } else if(commands[trimmed]){
+      const output = document.createElement('div');
+      output.className = 'terminal-line output';
+      output.textContent = commands[trimmed];
+      terminalBody.appendChild(output);
+    } else {
+      const error = document.createElement('div');
+      error.className = 'terminal-line error';
+      error.textContent = `command not found: ${trimmed} (type 'help' for commands)`;
+      terminalBody.appendChild(error);
+    }
+
+    terminalBody.scrollTop = terminalBody.scrollHeight;
+  }
+
+  terminalInput.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      executeCommand(this.value);
+      this.value = '';
+    }
+  });
+
+  /* ===================== quiz modal system ===================== */
+  const quizOverlay = document.getElementById('quizOverlay');
+  const quizText = document.getElementById('quizText');
+  const quizNumber = document.getElementById('quizNumber');
+  const quizButtons = document.getElementById('quizButtons');
+  const quizProgress = document.getElementById('quizProgress');
+
+  const quizData = [
+    { text: 'Do you know Evan?', options: ['Yes', 'No'], correct: 0 },
+    { text: 'Is Aoife Mck Rude?', options: ['Yes', 'No'], correct: 1 },
+    { text: 'Will you ever hate Evan?', options: ['Nah', 'Maybe', 'Never'], correct: 2 },
+    { text: 'Are you happy to leave school?', options: ['Kinda', 'Very Much', 'Not really'], correct: 0 },
+    { text: 'Are you here?', options: ['Yes', 'No'], correct: 0 },
+    { text: 'Why Why Why?', options: ['Because', 'Just Because', 'Why Not?'], correct: 1 },
+    { text: 'Type D5f-k31-543-tg3-43f', options: ['Yes', 'No'], correct: 0 },
+    { text: 'Bye Bye Bye Bye B\u0332\u0322\u0317\u033a\u030b\u0320y\u0327\u034e\u0349\u032c\u032a\u0336\u0346\u030b\u0346\u031a\u031e\u0325\u035c\u031b\u030e\u031d\u031c?\u0334\u032c\u0329\u0339\u0325\u031a\u031f\u0315\u0318\u0315', options: ['See You!', 'Goodbye', 'Until Next Time'], correct: 2 }
+  ];
+
+  let quizCurrentQuestion = 0;
+  let quizPassed = false;
+
+  function startQuiz(){
+    quizCurrentQuestion = 0;
+    quizPassed = false;
+    showQuizQuestion();
+    quizOverlay.classList.add('active');
+  }
+
+  function showQuizQuestion(){
+    const q = quizData[quizCurrentQuestion];
+    quizNumber.textContent = `Question ${quizCurrentQuestion + 1}/8`;
+    quizText.textContent = q.text;
+    quizButtons.innerHTML = '';
+
+    q.options.forEach((opt, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quiz-btn';
+      btn.textContent = opt;
+      btn.addEventListener('click', () => answerQuiz(idx));
+      quizButtons.appendChild(btn);
+    });
+
+    quizProgress.textContent = `${quizCurrentQuestion + 1} of 8`;
+  }
+
+  function answerQuiz(selectedIdx){
+    const q = quizData[quizCurrentQuestion];
+    const isCorrect = selectedIdx === q.correct;
+
+    const buttons = quizButtons.querySelectorAll('.quiz-btn');
+    buttons[selectedIdx].classList.add(isCorrect ? 'correct' : 'wrong');
+
+    if(!isCorrect){
+      setTimeout(() => {
+        quizOverlay.classList.remove('active');
+        triggerRestartLoading();
+      }, 500);
+      return;
+    }
+
+    if(quizCurrentQuestion === quizData.length - 1){
+      quizPassed = true;
+      setTimeout(() => {
+        quizOverlay.classList.remove('active');
+        const line = document.createElement('div');
+        line.className = 'terminal-line prompt';
+        line.style.color = 'var(--purple-soft)';
+        line.textContent = '>> Challenge complete. Security restriction profile adjusted.';
+        
+        const promptLine = document.createElement('div');
+        promptLine.className = 'terminal-line output';
+        promptLine.textContent = '// Enter command sequence [D5f-k31-543-tg3-43f] to open secure display port.';
+        
+        terminalBody.appendChild(line);
+        terminalBody.appendChild(promptLine);
+        terminalBody.scrollTop = terminalBody.scrollHeight;
+      }, 600);
+      return;
+    }
+
+    quizCurrentQuestion++;
+    setTimeout(showQuizQuestion, 350);
+  }
+
+  function triggerRestartLoading(){
+    const line = document.createElement('div');
+    line.className = 'terminal-line error';
+    line.textContent = 'ACCESS REVOKED — UNAUTHORIZED SELECTION / ANSWER BREAK';
+    terminalBody.appendChild(line);
+    terminalBody.scrollTop = terminalBody.scrollHeight;
+
+    terminalInput.disabled = true;
+    quizPassed = false;
+
+    setTimeout(() => {
+      blankPage.classList.remove('active');
+      loginContainer.style.display = 'flex';
+      loginContainer.classList.remove('fade-out');
+      resetLoginForm();
+      terminalBody.innerHTML = '<div class="terminal-line prompt">root@system:~$ Welcome to system terminal.</div>';
+      terminalInput.disabled = false;
+      terminalInput.value = '';
+      startRestartSequence(); 
+    }, 1000);
+  }
+
+  disconnectBtn.addEventListener('click', function(){
+    blankPage.classList.remove('active');
+    loginContainer.style.display = 'flex';
+    loginContainer.classList.remove('fade-out');
+    resetLoginForm();
+    terminalBody.innerHTML = '<div class="terminal-line prompt">root@system:~$ Welcome to system terminal.</div>';
+    terminalInput.disabled = false;
+    terminalInput.value = '';
+    quizPassed = false;
+  });
+
+  function attemptLogin(){
+    terminalOutput.innerHTML = '';
+    terminalOutput.classList.remove('active');
+
+    const username = usernameInput.value.trim();
+    const password = passwordInput.value.trim();
+    const isCorrect = username.toUpperCase() === VALID_USERNAME && password.toUpperCase() === VALID_PASSWORD;
+
+    if(!isCorrect){
+      loginCard.classList.add('shake');
+      setTimeout(() => loginCard.classList.remove('shake'), 450);
+      terminalOutput.classList.add('active');
+      appendLine('> ACCESS DENIED — INVALID CREDENTIALS', true);
+      setTimeout(startRestartSequence, 900);
+      return;
+    }
+
+    submitBtn.disabled = true;
+    const originalText = btnText.textContent;
+    let dotCount = 0;
+    btnText.textContent = 'AUTHENTICATING';
+    const dotInterval = setInterval(() => {
+      dotCount = (dotCount + 1) % 4;
+      btnText.textContent = 'AUTHENTICATING' + '.'.repeat(dotCount);
+    }, 300);
+
+    const lines = [
+      '> initializing secure handshake...',
+      '> verifying credentials for user "' + username.toUpperCase() + '"...',
+      '> checking access privileges...',
+      '> ACCESS GRANTED. welcome, ' + username.toUpperCase() + '.'
+    ];
+
+    terminalOutput.classList.add('active');
+    let delay = 150;
+    lines.forEach((line, idx) => {
+      setTimeout(() => {
+        appendLine(line, false);
+        if(idx === lines.length - 1){
+          const lastLine = terminalOutput.lastElementChild;
+          lastLine.style.color = 'var(--neon)';
+          lastLine.style.fontWeight = '700';
+          clearInterval(dotInterval);
+          btnText.textContent = originalText;
+          setTimeout(() => showBlankPage(username.toUpperCase()), 700);
+        }
+      }, delay);
+      delay += 550;
+    });
+  }
+
+  submitBtn.addEventListener('click', attemptLogin);
+
+  form.addEventListener('keydown', function(e){
+    if(e.key === 'Enter'){
+      e.preventDefault();
+      if(!submitBtn.disabled) attemptLogin();
+    }
+  });
+</script>
+</body>
+</html>
